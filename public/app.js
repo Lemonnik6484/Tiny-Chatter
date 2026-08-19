@@ -158,7 +158,9 @@ let db,
   selectedPeer = null,
   transportTimer = null,
   pairingTimer = null,
-  activePairCode = null;
+  activePairCode = null,
+  pairingCompletionPending = false,
+  pairingCheckInFlight = false;
 let transportDeadline = 0,
   pairingDeadline = 0,
   timerTicker = null;
@@ -573,6 +575,7 @@ function clearPairing() {
   pairingTimer = null;
   activePairCode = null;
   pairingDeadline = 0;
+  pairingCheckInFlight = false;
   $("pair-created").classList.add("hidden");
   $("cancel-pair").classList.add("hidden");
   $("pair-expires").textContent = "";
@@ -580,34 +583,42 @@ function clearPairing() {
   if (safety) safety.remove();
 }
 async function completePair(peerKey) {
-  if (peerKey === identity.publicKey) return;
-  const name = prompt(t("addNamePrompt"));
-  if (!name?.trim()) return;
+  if (peerKey === identity.publicKey || pairingCompletionPending) return;
+  pairingCompletionPending = true;
+
+  if (activePairCode) clearPairing();
+
   try {
+    const peerId = await fingerprint(peerKey);
+    if (await get("peers", peerId)) return;
+    const name = prompt(t("addNamePrompt"));
+    if (!name?.trim()) return;
     await addPeer(name.trim(), peerKey);
     showPairStatus(t("paired", { name: name.trim() }), peerKey);
-    clearInterval(pairingTimer);
-    pairingTimer = null;
-    activePairCode = null;
-    pairingDeadline = 0;
-    $("pair-created").classList.add("hidden");
-    $("cancel-pair").classList.add("hidden");
   } catch {
     showPairStatus(t("invalidKey"));
+  } finally {
+    pairingCompletionPending = false;
   }
 }
 async function checkPairing() {
-  if (!activePairCode) return;
+  if (!activePairCode || pairingCheckInFlight) return;
+  pairingCheckInFlight = true;
   try {
     const response = await fetch(`/api/pairings/${activePairCode}`, {
       cache: "no-store",
     });
     if (!response.ok) throw new Error();
     const data = await response.json();
-    if (data.guestKey) await completePair(data.guestKey);
+    if (data.guestKey) {
+      clearPairing();
+      await completePair(data.guestKey);
+    }
   } catch {
     clearPairing();
     showPairStatus(t("pairError"));
+  } finally {
+    pairingCheckInFlight = false;
   }
 }
 $("create-pair").onclick = async () => {
