@@ -13,11 +13,11 @@
         --soft: #f0f2f8;
         --line: #e0e5ee;
         --text: #172033;
-        --muted: #738096;
-        --accent: #5865f2;
+        --muted: #5f6c80;
+        --accent: #505cdb;
         --accent-ink: #fff;
         --bubble: #eaedff;
-        --danger: #db4160;
+        --danger: #b52d48;
         --shadow: 0 18px 55px #1e294114;
       }
       html[data-theme="dark"] {
@@ -40,6 +40,7 @@
       body {
         margin: 0;
         min-height: 100vh;
+        min-height: 100dvh;
         background:
           radial-gradient(circle at 0 0, #dfe3ff8c, transparent 32rem),
           var(--bg);
@@ -82,6 +83,17 @@
         background: var(--accent);
         color: var(--accent-ink);
       }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
       button.danger {
         color: var(--danger);
       }
@@ -111,8 +123,10 @@
       .shell {
         width: min(760px, 100%);
         min-height: 100vh;
+        min-height: 100dvh;
         margin: auto;
         padding: 24px;
+        overflow-x: clip;
       }
       .topbar {
         display: flex;
@@ -125,6 +139,7 @@
         display: flex;
         align-items: center;
         gap: 11px;
+        min-width: 0;
       }
       .brand h1 {
         font-size: 1.05rem;
@@ -138,6 +153,7 @@
         margin-top: 2px;
         color: var(--muted);
         font-size: 0.75rem;
+        overflow-wrap: anywhere;
       }
       .status::before {
         width: 6px;
@@ -286,6 +302,13 @@
       .peer-main {
         flex: 1;
         min-width: 0;
+        padding: 0;
+        background: transparent;
+        border-radius: 0;
+        text-align: left;
+      }
+      .peer-main:hover {
+        transform: none;
       }
       .peer strong {
         display: block;
@@ -328,7 +351,8 @@
       }
       .chat-card {
         height: calc(100vh - 140px);
-        min-height: 450px;
+        height: calc(100dvh - 140px);
+        min-height: 0;
         display: flex;
         flex-direction: column;
         overflow: hidden;
@@ -435,7 +459,8 @@
         }
         .chat-card {
           height: calc(100vh - 125px);
-          min-height: 400px;
+          height: calc(100dvh - 125px);
+          min-height: 0;
         }
         .message {
           max-width: 88%;
@@ -489,6 +514,7 @@
   </head>
   <body>
     <main class="shell">
+      <h1 class="sr-only">Tiny Chatter</h1>
       <header class="topbar">
         <div class="brand">
           <div>
@@ -545,6 +571,7 @@
           <div id="messages" class="messages" aria-live="polite"></div>
           <form id="composer" class="composer">
             <div class="composer-row">
+              <label class="sr-only" for="message" data-i18n="messageLabel">Message</label>
               <textarea id="message" maxlength="6000" required data-i18n-placeholder="messagePlaceholder" placeholder="Write a message"></textarea>
               <button type="submit" class="primary send-icon" data-i18n-title="send" title="Send" aria-label="Send">➤</button>
             </div>

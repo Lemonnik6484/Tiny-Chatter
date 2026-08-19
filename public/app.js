@@ -26,6 +26,7 @@ const translations = {
     contacts: "Contacts",
     encryptedHere: "End-to-end encrypted",
     messagePlaceholder: "Write a message",
+    messageLabel: "Message",
     send: "Send",
     wipe: "Erase",
     remove: "Remove",
@@ -72,6 +73,7 @@ const translations = {
     contacts: "Контакты",
     encryptedHere: "Сквозное шифрование",
     messagePlaceholder: "Напишите сообщение",
+    messageLabel: "Сообщение",
     send: "Отправить",
     wipe: "Стереть",
     remove: "Удалить",
@@ -119,6 +121,7 @@ const translations = {
     contacts: "Контакти",
     encryptedHere: "Наскрізне шифрування",
     messagePlaceholder: "Напишіть повідомлення",
+    messageLabel: "Повідомлення",
     send: "Надіслати",
     wipe: "Стерти",
     remove: "Видалити",
@@ -228,6 +231,8 @@ const put = (store, value, key) =>
 const remove = (store, key) =>
   transaction(store, "readwrite", (s) => s.delete(key));
 const all = (store) => transaction(store, "readonly", (s) => s.getAll());
+const allByIndex = (store, index, key) =>
+  transaction(store, "readonly", (s) => s.index(index).getAll(key));
 function renderStatus() {
   const status = $("status");
   if (statusKey === "polling" || statusKey === "offline") {
@@ -277,11 +282,6 @@ function refreshTimers() {
 function startTimerTicker() {
   if (!timerTicker) timerTicker = setInterval(refreshTimers, 1000);
 }
-function escapeText(value) {
-  const node = document.createElement("span");
-  node.textContent = value;
-  return node.innerHTML;
-}
 async function loadIdentity() {
   identity = await get("settings", "identity");
   if (!identity) {
@@ -296,14 +296,26 @@ async function renderPeers() {
   const container = $("peers");
   container.replaceChildren();
   if (!peers.length) {
-    container.innerHTML = `<div class="empty">${t("noContacts")}</div>`;
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = t("noContacts");
+    container.append(empty);
     return;
   }
   for (const peer of peers.sort((a, b) => a.name.localeCompare(b.name))) {
-    const item = document.createElement("div");
+    const item = document.createElement("article");
     item.className = "peer";
-    item.onclick = () => openPeer(peer);
-    item.innerHTML = `<div class="avatar">${escapeText(peer.name[0]?.toUpperCase() || "?")}</div><div class="peer-main"><strong>${escapeText(peer.name)}</strong></div>`;
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = peer.name[0]?.toUpperCase() || "?";
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "peer-main";
+    main.ariaLabel = t("messagesWith", { name: peer.name });
+    main.onclick = () => openPeer(peer);
+    const name = document.createElement("strong");
+    name.textContent = peer.name;
+    main.append(name);
     const actions = document.createElement("div");
     actions.className = "peer-actions";
     const rename = document.createElement("button");
@@ -336,7 +348,7 @@ async function renderPeers() {
       renderPeers();
     };
     actions.append(rename, del);
-    item.append(actions);
+    item.append(avatar, main, actions);
     container.append(item);
   }
 }
@@ -372,8 +384,7 @@ function timeLabel(time) {
 }
 async function renderMessages() {
   if (!selectedPeer) return;
-  const messages = (await all("messages"))
-    .filter((message) => message.peer === selectedPeer.fingerprint)
+  const messages = (await allByIndex("messages", "peer", selectedPeer.fingerprint))
     .sort((a, b) => a.time - b.time);
   const box = $("messages");
   box.replaceChildren();
@@ -389,7 +400,11 @@ async function renderMessages() {
     }
     const node = document.createElement("article");
     node.className = `message ${message.direction === "out" ? "self" : ""}`;
-    node.innerHTML = `${escapeText(message.text)}<time>${timeLabel(message.time)}</time>`;
+    node.append(document.createTextNode(message.text));
+    const time = document.createElement("time");
+    time.dateTime = new Date(message.time).toISOString();
+    time.textContent = timeLabel(message.time);
+    node.append(time);
     box.append(node);
   }
   box.scrollTop = box.scrollHeight;
@@ -542,10 +557,14 @@ function showPairStatus(text, peerKey) {
     const box = document.createElement("div");
     box.id = "pair-safety";
     box.className = "safety";
-    safetyNumber(peerKey).then(
-      (number) =>
-        (box.innerHTML = `${t("safety")}<br><strong>${number.slice(0, 3)} ${number.slice(3)}</strong>`),
-    );
+    safetyNumber(peerKey)
+      .then((number) => {
+        box.append(document.createTextNode(t("safety")), document.createElement("br"));
+        const value = document.createElement("strong");
+        value.textContent = `${number.slice(0, 3)} ${number.slice(3)}`;
+        box.append(value);
+      })
+      .catch(() => box.remove());
     $("pair-status").after(box);
   }
 }

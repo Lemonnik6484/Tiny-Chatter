@@ -19,12 +19,17 @@ const MAX_QUEUE_PER_DEVICE = 100;
 const MESSAGE_TTL_MS = 24 * 60 * 60 * 1000;
 const ID_RE = /^[A-Za-z0-9_-]{22,128}$/;
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
+const AES_GCM_NONCE_B64URL_LENGTH = 16;
+const MIN_CIPHERTEXT_B64URL_LENGTH = 22;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_REQUESTS_PER_WINDOW = 120;
 
 /** @type {Map<string, Array<object>>} */
 const queues = new Map();
 /** @type {Map<string, Set<WebSocket>>} */
 const clients = new Map();
 const pairings = new Map();
+const requestWindows = new Map();
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const PAIR_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -36,9 +41,10 @@ function validStoredMessage(value) {
     ID_RE.test(value.from) &&
     typeof value.nonce === "string" &&
     B64URL_RE.test(value.nonce) &&
-    value.nonce.length <= 32 &&
+    value.nonce.length === AES_GCM_NONCE_B64URL_LENGTH &&
     typeof value.payload === "string" &&
     B64URL_RE.test(value.payload) &&
+    value.payload.length >= MIN_CIPHERTEXT_B64URL_LENGTH &&
     value.payload.length <= 12000 &&
     Number.isSafeInteger(value.createdAt) &&
     value.createdAt > 0
@@ -97,6 +103,17 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
+function rateLimited(address) {
+  const now = Date.now();
+  const window = requestWindows.get(address);
+  if (!window || now - window.startedAt >= RATE_LIMIT_WINDOW_MS) {
+    requestWindows.set(address, { startedAt: now, count: 1 });
+    return false;
+  }
+  window.count += 1;
+  return window.count > MAX_REQUESTS_PER_WINDOW;
+}
+
 function securityHeaders(res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
@@ -142,9 +159,10 @@ function validEnvelope(value) {
     ID_RE.test(value.to) &&
     typeof value.nonce === "string" &&
     B64URL_RE.test(value.nonce) &&
-    value.nonce.length <= 32 &&
+    value.nonce.length === AES_GCM_NONCE_B64URL_LENGTH &&
     typeof value.payload === "string" &&
     B64URL_RE.test(value.payload) &&
+    value.payload.length >= MIN_CIPHERTEXT_B64URL_LENGTH &&
     value.payload.length <= 12000
   );
 }
@@ -291,6 +309,10 @@ function serveFile(res, filename, contentType) {
 }
 
 async function handleRequest(req, res) {
+  if (rateLimited(req.socket.remoteAddress || "unknown")) {
+    res.setHeader("Retry-After", String(RATE_LIMIT_WINDOW_MS / 1000));
+    return sendJson(res, 429, { error: "Too many requests" });
+  }
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   if (req.method === "GET" && url.pathname === "/") {
     securityHeaders(res);
@@ -348,6 +370,8 @@ async function handleRequest(req, res) {
         body.publicKey === pairing.ownerKey
       )
         return sendJson(res, 400, { error: "Invalid public key" });
+      if (pairing.guestKey)
+        return sendJson(res, 409, { error: "Pairing code has already been used" });
       pairing.guestKey = body.publicKey;
       return sendJson(res, 200, { ownerKey: pairing.ownerKey });
     } catch (error) {
@@ -386,7 +410,11 @@ if (TLS_KEY_PATH && TLS_CERT_PATH) {
 }
 
 const wss = new WebSocketServer({ server, maxPayload: MAX_BODY_BYTES });
-wss.on("connection", (socket) => {
+wss.on("connection", (socket, request) => {
+  if (rateLimited(request.socket.remoteAddress || "unknown")) {
+    socket.close(1013, "Try again later");
+    return;
+  }
   let deviceId = null;
   socket.on("message", (raw) => {
     let data;
@@ -434,6 +462,11 @@ setInterval(() => {
   for (const [code, pairing] of pairings)
     if (pairing.expiresAt < Date.now()) pairings.delete(code);
 }, 60 * 1000).unref();
+setInterval(() => {
+  const cutoff = Date.now() - RATE_LIMIT_WINDOW_MS;
+  for (const [address, window] of requestWindows)
+    if (window.startedAt < cutoff) requestWindows.delete(address);
+}, RATE_LIMIT_WINDOW_MS).unref();
 server.listen(PORT, "0.0.0.0", () =>
   console.log(`Tiny Chatter listening on ${PORT}`),
 );
