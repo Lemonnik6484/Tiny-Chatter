@@ -1,0 +1,18 @@
+services:
+  tiny-chatter:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    environment:
+      PORT: "443"
+      TLS_KEY_PATH: /run/tls/privkey.pem
+      TLS_CERT_PATH: /run/tls/fullchain.pem
+      DATA_FILE: /data/messages.json
+    volumes:
+      # Supply certificates from your reverse proxy or ACME client; never commit them.
+      - ./certs:/run/tls:ro
+      - tiny_chatter_data:/data
+
+volumes:
+  tiny_chatter_data:

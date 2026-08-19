@@ -1,0 +1,705 @@
+import { createIdentity, decrypt, encrypt, fingerprint } from "/app/crypto.js";
+
+const $ = (id) => document.getElementById(id);
+const DB_NAME = "tiny-chatter-v1";
+const TRANSPORT_RETRY_MS = 15_000;
+const translations = {
+  en: {
+    starting: "Starting…",
+    connected: "Secure channel connected",
+    polling: "HTTP fallback active",
+    offline: "Offline",
+    unsupported: "This browser lacks required secure storage or cryptography",
+    initializationError: "Unable to initialize secure storage",
+    nextUpdate: "next inbox check in {seconds}s",
+    retryIn: "retry in {seconds}s",
+    expiresIn: "Expires in {seconds}s",
+    expired: "Pairing code expired",
+    addContact: "Add contact",
+    quickPair: "Quick pair",
+    quickPairHint:
+      "Create a temporary code or enter one from a friend. It expires in 10 minutes",
+    createCode: "Create code",
+    cancel: "Cancel",
+    shareCode: "Share this code",
+    join: "Add",
+    contacts: "Contacts",
+    encryptedHere: "End-to-end encrypted",
+    messagePlaceholder: "Write a message",
+    send: "Send",
+    wipe: "Erase",
+    remove: "Remove",
+    rename: "Rename",
+    back: "Back",
+    noContacts: "No contacts yet",
+    messagesWith: "Messages with {name}",
+    paired: "Paired with {name}",
+    pairCreated: "Code created. Waiting for your friend…",
+    pairJoining: "Joining pairing room…",
+    safety: "Compare this safety number with your contact:",
+    pairError: "That pairing code is invalid or has expired",
+    enterCode: "Enter an 8-character pairing code",
+    ownKey: "That is your own key",
+    invalidKey: "That public key is invalid",
+    wipeConfirm:
+      "Permanently erase this device identity, contacts, and message history?",
+    wipeFailed: "Could not erase data. Close other tabs and try again",
+    addNamePrompt: "What name should this contact have?",
+    renamePrompt: "Choose a new name for {name}:",
+    removeConfirm: "Remove {name} from your contacts? This cannot be undone",
+    themeLabel: "Toggle theme",
+  },
+  ru: {
+    starting: "Запуск…",
+    connected: "Защищённый канал подключён",
+    polling: "Резервный HTTP-режим",
+    offline: "Вне сети",
+    unsupported:
+      "В браузере нет нужного защищённого хранилища или криптографии",
+    initializationError: "Не удалось инициализировать защищённое хранилище",
+    nextUpdate: "следующая проверка через {seconds} с",
+    retryIn: "повтор через {seconds} с",
+    expiresIn: "Истекает через {seconds} с",
+    expired: "Срок действия кода истёк",
+    addContact: "Добавить контакт",
+    quickPair: "Быстрое добавление",
+    quickPairHint:
+      "Создайте временный код или введите код друга. Он действует 10 минут",
+    createCode: "Создать код",
+    cancel: "Отмена",
+    shareCode: "Передайте этот код",
+    join: "Добавить",
+    contacts: "Контакты",
+    encryptedHere: "Сквозное шифрование",
+    messagePlaceholder: "Напишите сообщение",
+    send: "Отправить",
+    wipe: "Стереть",
+    remove: "Удалить",
+    rename: "Переименовать",
+    back: "Назад",
+    noContacts: "Контактов пока нет",
+    messagesWith: "Сообщения с {name}",
+    paired: "Контакт {name} добавлен",
+    pairCreated: "Код создан. Ждём вашего друга…",
+    pairJoining: "Подключение к комнате…",
+    safety: "Сравните этот код безопасности с контактом:",
+    pairError: "Код недействителен или срок его действия истёк",
+    enterCode: "Введите 8-символьный код",
+    ownKey: "Это ваш собственный ключ",
+    invalidKey: "Публичный ключ неверен",
+    wipeConfirm:
+      "Навсегда удалить идентификатор, контакты и историю сообщений?",
+    wipeFailed:
+      "Не удалось удалить данные. Закройте другие вкладки и попробуйте снова",
+    addNamePrompt: "Как назвать этот контакт?",
+    renamePrompt: "Новое имя для {name}:",
+    removeConfirm: "Удалить {name} из контактов? Это действие нельзя отменить",
+    themeLabel: "Сменить тему",
+  },
+  uk: {
+    starting: "Запуск…",
+    connected: "Захищений канал підключено",
+    polling: "Резервний HTTP-режим",
+    offline: "Поза мережою",
+    unsupported:
+      "У браузері немає потрібного захищеного сховища або криптографії",
+    initializationError: "Не вдалося ініціалізувати захищене сховище",
+    nextUpdate: "наступна перевірка через {seconds} с",
+    retryIn: "повтор через {seconds} с",
+    expiresIn: "Спливає через {seconds} с",
+    expired: "Термін дії коду минув",
+    addContact: "Додати контакт",
+    quickPair: "Швидке додавання",
+    quickPairHint:
+      "Створіть тимчасовий код або введіть код друга. Він діє 10 хвилин",
+    createCode: "Створити код",
+    cancel: "Скасувати",
+    shareCode: "Передайте цей код",
+    join: "Додати",
+    contacts: "Контакти",
+    encryptedHere: "Наскрізне шифрування",
+    messagePlaceholder: "Напишіть повідомлення",
+    send: "Надіслати",
+    wipe: "Стерти",
+    remove: "Видалити",
+    rename: "Перейменувати",
+    back: "Назад",
+    noContacts: "Контактів ще немає",
+    messagesWith: "Повідомлення з {name}",
+    paired: "Контакт {name} додано",
+    pairCreated: "Код створено. Чекаємо на вашого друга…",
+    pairJoining: "Підключення до кімнати…",
+    safety: "Порівняйте цей код безпеки з контактом:",
+    pairError: "Код недійсний або його термін дії минув",
+    enterCode: "Введіть 8-символьний код",
+    ownKey: "Це ваш власний ключ",
+    invalidKey: "Публічний ключ неправильний",
+    wipeConfirm:
+      "Назавжди стерти ідентифікатор, контакти й історію повідомлень?",
+    wipeFailed:
+      "Не вдалося стерти дані. Закрийте інші вкладки й спробуйте ще раз",
+    addNamePrompt: "Як назвати цей контакт?",
+    renamePrompt: "Нове ім’я для {name}:",
+    removeConfirm: "Видалити {name} з контактів? Цю дію не можна скасувати",
+    themeLabel: "Змінити тему",
+  },
+};
+let language =
+  localStorage.getItem("tiny-chatter-language") ||
+  (navigator.language || "en").slice(0, 2);
+if (!translations[language]) language = "en";
+let db,
+  identity,
+  deviceId,
+  socket = null,
+  selectedPeer = null,
+  transportTimer = null,
+  pairingTimer = null,
+  activePairCode = null;
+let transportDeadline = 0,
+  pairingDeadline = 0,
+  timerTicker = null;
+let serverAvailable = true;
+const pendingEnvelopes = [];
+let envelopeFlush = null;
+let statusKey = "starting";
+let statusOnline = false;
+const t = (key, values = {}) =>
+  (translations[language][key] || translations.en[key] || key).replace(
+    /\{(\w+)\}/g,
+    (_, name) => values[name] ?? "",
+  );
+function applyLanguage() {
+  document.documentElement.lang = language;
+  $("language").value = language;
+  document
+    .querySelectorAll("[data-i18n]")
+    .forEach((node) => (node.textContent = t(node.dataset.i18n)));
+  document
+    .querySelectorAll("[data-i18n-placeholder]")
+    .forEach((node) => (node.placeholder = t(node.dataset.i18nPlaceholder)));
+  document
+    .querySelectorAll("[data-i18n-title]")
+    .forEach(
+      (node) => (node.title = node.ariaLabel = t(node.dataset.i18nTitle)),
+    );
+  $("theme-toggle").title = $("theme-toggle").ariaLabel = t("themeLabel");
+  renderStatus();
+  if (selectedPeer) {
+    $("chat-title").textContent = selectedPeer.name;
+    renderMessages();
+  }
+  renderPeers();
+}
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("tiny-chatter-theme", theme);
+  $("theme-toggle").textContent = theme === "dark" ? "☀" : "☾";
+}
+function openDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      database.createObjectStore("settings");
+      database.createObjectStore("peers", { keyPath: "fingerprint" });
+      const messages = database.createObjectStore("messages", {
+        keyPath: "id",
+        autoIncrement: true,
+      });
+      messages.createIndex("peer", "peer");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+function transaction(store, mode, action) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, mode);
+    const request = action(tx.objectStore(store));
+    tx.oncomplete = () => resolve(request?.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+const get = (store, key) => transaction(store, "readonly", (s) => s.get(key));
+const put = (store, value, key) =>
+  transaction(store, "readwrite", (s) => s.put(value, key));
+const remove = (store, key) =>
+  transaction(store, "readwrite", (s) => s.delete(key));
+const all = (store) => transaction(store, "readonly", (s) => s.getAll());
+function renderStatus() {
+  const status = $("status");
+  if (statusKey === "polling" || statusKey === "offline") {
+    const parts = [t(statusKey)];
+    if (transportDeadline)
+      parts.push(t("retryIn", { seconds: secondsUntil(transportDeadline) }));
+    status.textContent = parts.join(" · ");
+  } else {
+    status.textContent = t(statusKey);
+  }
+  status.classList.toggle("online", statusOnline);
+  status.classList.toggle("offline", statusKey === "offline");
+}
+function setStatus(key, online = false) {
+  statusKey = key;
+  statusOnline = online;
+  renderStatus();
+}
+function markServerOffline() {
+  serverAvailable = false;
+  const border = $("connection-border");
+  border.className = "connection-border offline";
+}
+function pulseConnection(color) {
+  const border = $("connection-border");
+  serverAvailable = true;
+  border.className = "connection-border";
+  void border.offsetWidth;
+  border.className = `connection-border pulse ${color}`;
+}
+$("connection-border").addEventListener("animationend", () => {
+  if (serverAvailable) $("connection-border").className = "connection-border";
+});
+function secondsUntil(deadline) {
+  return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+}
+function refreshTimers() {
+  if (pairingDeadline) {
+    const seconds = secondsUntil(pairingDeadline);
+    if (seconds === 0) {
+      clearPairing();
+      showPairStatus(t("expired"));
+    } else $("pair-expires").textContent = t("expiresIn", { seconds });
+  }
+  if (statusKey === "polling" || statusKey === "offline") renderStatus();
+}
+function startTimerTicker() {
+  if (!timerTicker) timerTicker = setInterval(refreshTimers, 1000);
+}
+function escapeText(value) {
+  const node = document.createElement("span");
+  node.textContent = value;
+  return node.innerHTML;
+}
+async function loadIdentity() {
+  identity = await get("settings", "identity");
+  if (!identity) {
+    identity = await createIdentity();
+    await put("settings", identity, "identity");
+  }
+  deviceId = await fingerprint(identity.publicKey);
+}
+async function renderPeers() {
+  if (!db) return;
+  const peers = await all("peers");
+  const container = $("peers");
+  container.replaceChildren();
+  if (!peers.length) {
+    container.innerHTML = `<div class="empty">${t("noContacts")}</div>`;
+    return;
+  }
+  for (const peer of peers.sort((a, b) => a.name.localeCompare(b.name))) {
+    const item = document.createElement("div");
+    item.className = "peer";
+    item.onclick = () => openPeer(peer);
+    item.innerHTML = `<div class="avatar">${escapeText(peer.name[0]?.toUpperCase() || "?")}</div><div class="peer-main"><strong>${escapeText(peer.name)}</strong></div>`;
+    const actions = document.createElement("div");
+    actions.className = "peer-actions";
+    const rename = document.createElement("button");
+    rename.textContent = "✎";
+    rename.title = rename.ariaLabel = t("rename");
+    rename.className = "icon";
+    rename.onclick = async (event) => {
+      event.stopPropagation();
+      const name = prompt(
+        t("renamePrompt", { name: peer.name }),
+        peer.name,
+      )?.trim();
+      if (!name || name === peer.name) return;
+      await put("peers", { ...peer, name });
+      if (selectedPeer?.fingerprint === peer.fingerprint) {
+        selectedPeer = { ...peer, name };
+        $("chat-title").textContent = name;
+      }
+      renderPeers();
+    };
+    const del = document.createElement("button");
+    del.textContent = "×";
+    del.title = del.ariaLabel = t("remove");
+    del.className = "icon danger";
+    del.onclick = async (event) => {
+      event.stopPropagation();
+      if (!confirm(t("removeConfirm", { name: peer.name }))) return;
+      await remove("peers", peer.fingerprint);
+      if (selectedPeer?.fingerprint === peer.fingerprint) closePeer();
+      renderPeers();
+    };
+    actions.append(rename, del);
+    item.append(actions);
+    container.append(item);
+  }
+}
+async function openPeer(peer) {
+  selectedPeer = peer;
+  $("main-view").classList.add("hidden");
+  $("chat-view").classList.remove("hidden");
+  $("chat-title").textContent = peer.name;
+  $("chat-avatar").textContent = peer.name[0]?.toUpperCase() || "?";
+  await renderMessages();
+  $("message").focus();
+}
+function closePeer() {
+  selectedPeer = null;
+  $("chat-view").classList.add("hidden");
+  $("main-view").classList.remove("hidden");
+}
+function dateLabel(time) {
+  const locale = { en: "en-GB", ru: "ru-RU", uk: "uk-UA" }[language] || "en-GB";
+  return new Intl.DateTimeFormat(locale, {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  })
+    .format(new Date(time))
+    .toUpperCase();
+}
+function timeLabel(time) {
+  return new Intl.DateTimeFormat(
+    { en: "en-GB", ru: "ru-RU", uk: "uk-UA" }[language] || "en-GB",
+    { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  ).format(new Date(time));
+}
+async function renderMessages() {
+  if (!selectedPeer) return;
+  const messages = (await all("messages"))
+    .filter((message) => message.peer === selectedPeer.fingerprint)
+    .sort((a, b) => a.time - b.time);
+  const box = $("messages");
+  box.replaceChildren();
+  let previousDay = "";
+  for (const message of messages) {
+    const day = dateLabel(message.time);
+    if (day !== previousDay) {
+      const separator = document.createElement("div");
+      separator.className = "date-separator";
+      separator.textContent = day;
+      box.append(separator);
+      previousDay = day;
+    }
+    const node = document.createElement("article");
+    node.className = `message ${message.direction === "out" ? "self" : ""}`;
+    node.innerHTML = `${escapeText(message.text)}<time>${timeLabel(message.time)}</time>`;
+    box.append(node);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+async function saveMessage(peer, direction, text) {
+  await put("messages", { peer, direction, text, time: Date.now() });
+  if (selectedPeer?.fingerprint === peer) renderMessages();
+}
+function websocketUrl() {
+  return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}`;
+}
+async function fetchMessages() {
+  const response = await fetch(
+    `/api/messages?device=${encodeURIComponent(deviceId)}`,
+    { cache: "no-store" },
+  );
+  if (!response.ok) throw new Error("Inbox request was not accepted");
+  const data = await response.json();
+  await receiveMany(data.messages || []);
+}
+async function flushPendingEnvelopes() {
+  if (envelopeFlush) return envelopeFlush;
+  envelopeFlush = (async () => {
+    while (pendingEnvelopes.length) {
+      const envelope = pendingEnvelopes[0];
+      const response = await fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(envelope),
+      });
+      if (!response.ok)
+        throw new Error(`Message was not accepted (${response.status})`);
+      pendingEnvelopes.shift();
+    }
+  })();
+  try {
+    await envelopeFlush;
+  } finally {
+    envelopeFlush = null;
+  }
+}
+function scheduleTransportRetry() {
+  if (transportTimer || socket?.readyState === WebSocket.OPEN) return;
+  transportDeadline = Date.now() + TRANSPORT_RETRY_MS;
+  transportTimer = setTimeout(runTransportRetry, TRANSPORT_RETRY_MS);
+  refreshTimers();
+}
+async function runTransportRetry() {
+  transportTimer = null;
+  transportDeadline = 0;
+  if (socket?.readyState === WebSocket.OPEN) return;
+  try {
+    await fetchMessages();
+    await flushPendingEnvelopes();
+    serverAvailable = true;
+    setStatus("polling");
+    if (socket?.readyState !== WebSocket.CONNECTING) connect();
+  } catch {
+    markServerOffline();
+    setStatus("offline");
+  } finally {
+    scheduleTransportRetry();
+  }
+}
+function connect() {
+  setStatus("starting");
+  try {
+    socket = new WebSocket(websocketUrl());
+  } catch {
+    setStatus("polling");
+    scheduleTransportRetry();
+    return;
+  }
+  socket.onopen = () =>
+    socket.send(JSON.stringify({ type: "register", device: deviceId }));
+  socket.onmessage = async (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === "registered") {
+        clearTimeout(transportTimer);
+        transportTimer = null;
+        transportDeadline = 0;
+        setStatus("connected", true);
+        pulseConnection("green");
+      }
+      if (data.type === "messages") await receiveMany(data.messages || []);
+    } catch {
+      setStatus("offline");
+    }
+  };
+  socket.onerror = () => socket.close();
+  socket.onclose = () => {
+    setStatus("polling");
+    scheduleTransportRetry();
+    refreshTimers();
+  };
+}
+async function receiveMany(envelopes) {
+  for (const envelope of envelopes) {
+    const peer = await get("peers", envelope.from);
+    if (!peer) continue;
+    try {
+      await saveMessage(
+        peer.fingerprint,
+        "in",
+        await decrypt(identity.privateJwk, peer.publicKey, envelope),
+      );
+    } catch {
+      console.warn("Discarded envelope that could not be authenticated");
+    }
+  }
+}
+async function transmit(envelope) {
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "send", envelope }));
+    return;
+  }
+  pendingEnvelopes.push(envelope);
+  try {
+    await flushPendingEnvelopes();
+    if (!serverAvailable) pulseConnection("yellow");
+    else serverAvailable = true;
+  } catch {
+    markServerOffline();
+    setStatus("offline");
+    scheduleTransportRetry();
+  }
+}
+async function safetyNumber(peerKey) {
+  const [a, b] = [identity.publicKey, peerKey].sort();
+  const bytes = new TextEncoder().encode(`${a}.${b}`);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return String(
+    ((hash[0] << 16) | (hash[1] << 8) | hash[2]) % 1000000,
+  ).padStart(6, "0");
+}
+async function addPeer(name, publicKey) {
+  const id = await fingerprint(publicKey);
+  if (id === deviceId) throw new Error("own");
+  await put("peers", { fingerprint: id, name, publicKey });
+  await renderPeers();
+  return id;
+}
+function showPairStatus(text, peerKey) {
+  $("pair-status").textContent = text;
+  const old = $("pair-safety");
+  if (old) old.remove();
+  if (peerKey) {
+    const box = document.createElement("div");
+    box.id = "pair-safety";
+    box.className = "safety";
+    safetyNumber(peerKey).then(
+      (number) =>
+        (box.innerHTML = `${t("safety")}<br><strong>${number.slice(0, 3)} ${number.slice(3)}</strong>`),
+    );
+    $("pair-status").after(box);
+  }
+}
+function clearPairing() {
+  clearInterval(pairingTimer);
+  pairingTimer = null;
+  activePairCode = null;
+  pairingDeadline = 0;
+  $("pair-created").classList.add("hidden");
+  $("cancel-pair").classList.add("hidden");
+  $("pair-expires").textContent = "";
+  const safety = $("pair-safety");
+  if (safety) safety.remove();
+}
+async function completePair(peerKey) {
+  if (peerKey === identity.publicKey) return;
+  const name = prompt(t("addNamePrompt"));
+  if (!name?.trim()) return;
+  try {
+    await addPeer(name.trim(), peerKey);
+    showPairStatus(t("paired", { name: name.trim() }), peerKey);
+    clearInterval(pairingTimer);
+    pairingTimer = null;
+    activePairCode = null;
+    pairingDeadline = 0;
+    $("pair-created").classList.add("hidden");
+    $("cancel-pair").classList.add("hidden");
+  } catch {
+    showPairStatus(t("invalidKey"));
+  }
+}
+async function checkPairing() {
+  if (!activePairCode) return;
+  try {
+    const response = await fetch(`/api/pairings/${activePairCode}`, {
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (data.guestKey) await completePair(data.guestKey);
+  } catch {
+    clearPairing();
+    showPairStatus(t("pairError"));
+  }
+}
+$("create-pair").onclick = async () => {
+  try {
+    const response = await fetch("/api/pairings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ publicKey: identity.publicKey }),
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    clearPairing();
+    activePairCode = data.code;
+    pairingDeadline = Date.now() + data.expiresIn * 1000;
+    $("pair-code").textContent = data.code;
+    $("pair-created").classList.remove("hidden");
+    $("cancel-pair").classList.remove("hidden");
+    showPairStatus(t("pairCreated"));
+    pairingTimer = setInterval(checkPairing, 2500);
+    refreshTimers();
+  } catch {
+    showPairStatus(t("offline"));
+  }
+};
+$("cancel-pair").onclick = () => clearPairing();
+$("join-pair").onclick = async () => {
+  const code = $("join-code").value.trim().toUpperCase();
+  if (!/^[A-Z2-9]{8}$/.test(code)) {
+    showPairStatus(t("enterCode"));
+    return;
+  }
+  showPairStatus(t("pairJoining"));
+  try {
+    const response = await fetch(`/api/pairings/${code}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ publicKey: identity.publicKey }),
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    await completePair(data.ownerKey);
+    $("join-code").value = "";
+  } catch {
+    showPairStatus(t("pairError"));
+  }
+};
+$("composer").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!selectedPeer) return;
+  const field = $("message"),
+    text = field.value.trim();
+  if (!text) return;
+  try {
+    const encrypted = await encrypt(
+      identity.privateJwk,
+      selectedPeer.publicKey,
+      text,
+    );
+    await transmit({
+      from: deviceId,
+      to: selectedPeer.fingerprint,
+      ...encrypted,
+    });
+    field.value = "";
+    await saveMessage(selectedPeer.fingerprint, "out", text);
+  } catch (error) {
+    alert(error.message);
+  }
+};
+$("message").onkeydown = (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    $("composer").requestSubmit();
+  }
+};
+$("back-to-main").onclick = closePeer;
+$("wipe").onclick = async () => {
+  if (!confirm(t("wipeConfirm"))) return;
+  socket?.close();
+  db.close();
+  const request = indexedDB.deleteDatabase(DB_NAME);
+  request.onsuccess = () => location.reload();
+  request.onerror = () => alert(t("wipeFailed"));
+};
+$("language").onchange = (event) => {
+  language = event.target.value;
+  localStorage.setItem("tiny-chatter-language", language);
+  applyLanguage();
+};
+$("theme-toggle").onclick = () =>
+  setTheme(
+    document.documentElement.dataset.theme === "dark" ? "light" : "dark",
+  );
+(async () => {
+  setTheme(
+    localStorage.getItem("tiny-chatter-theme") ||
+      (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+  );
+  applyLanguage();
+  startTimerTicker();
+  if (!window.crypto?.subtle || !window.indexedDB) {
+    setStatus("unsupported");
+    return;
+  }
+  try {
+    db = await openDatabase();
+    await loadIdentity();
+    await renderPeers();
+    connect();
+  } catch (error) {
+    console.error(error);
+    setStatus("initializationError");
+  }
+})();
