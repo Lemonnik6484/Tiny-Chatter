@@ -160,7 +160,7 @@ const translations = {
     addContact: "Dodaj kontakt",
     quickPair: "Szybkie sparowanie",
     quickPairHint:
-      "Stwórz tymczasowy kod lub wpisz kod od kolegi. Wygasza za 10 minut.",
+      "Stwórz tymczasowy kod lub wpisz kod od kolegi. Wygasa za 10 minut.",
     createCode: "Stwórz kod",
     cancel: "Anuluj",
     shareCode: "Udostępnij ten kod",
