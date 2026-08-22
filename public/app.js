@@ -283,6 +283,7 @@ const pendingEnvelopes = [];
 let envelopeFlush = null;
 let statusKey = "starting";
 let statusOnline = false;
+let sendingMessage = false;
 const t = (key, values = {}) =>
   (translations[language][key] || translations.en[key] || key).replace(
     /\{(\w+)\}/g,
@@ -964,10 +965,13 @@ async function joinPair(code) {
 }
 $("composer").onsubmit = async (event) => {
   event.preventDefault();
-  if (!selectedPeer) return;
+  if (!selectedPeer || sendingMessage) return;
   const field = $("message"),
     text = field.value.trim();
   if (!text) return;
+  sendingMessage = true;
+  const submit = $("send-message");
+  submit.disabled = true;
   try {
     const encrypted = await encrypt(
       identity.privateJwk,
@@ -984,6 +988,9 @@ $("composer").onsubmit = async (event) => {
     await saveMessage(selectedPeer.fingerprint, "out", text);
   } catch (error) {
     alert(error.message);
+  } finally {
+    sendingMessage = false;
+    submit.disabled = false;
   }
 };
 $("message").onkeydown = (event) => {
