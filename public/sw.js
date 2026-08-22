@@ -2,7 +2,7 @@ const notificationText = {
   en: { title: "New message from {name}", body: "You have a new encrypted message", unknown: "New message" },
   ru: { title: "Новое сообщение от {name}", body: "У вас новое зашифрованное сообщение", unknown: "Новое сообщение" },
   uk: { title: "Нове повідомлення від {name}", body: "У вас нове зашифроване повідомлення", unknown: "Нове повідомлення" },
-  pl: { title: "New message from {name}", body: "You have a new encrypted message", unknown: "New message" }, // TODO: polish translation
+  pl: { title: "Nowa wiadomość od {name}", body: "Masz nową zenkryptowaną wiadomość", unknown: "Nowa wiadomość" },
 };
 
 self.addEventListener("install", () => self.skipWaiting());
