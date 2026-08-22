@@ -415,7 +415,7 @@ async function handleRequest(req, res) {
     return res.end(decoy);
   }
   if (req.method === "GET" && url.pathname === "/icon.png")
-    return serveFile(res, "icon.png", "image/x-icon", __dirname);
+    return serveFile(res, "icon.png", "image/png", __dirname);
   if (req.method === "GET" && url.pathname === "/healthz")
     return sendJson(res, 200, { ok: true });
   if (req.method === "GET" && url.pathname === "/app")

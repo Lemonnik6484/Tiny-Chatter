@@ -9,6 +9,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY server.js ./
 COPY public ./public
+COPY icon.png ./icon.png
 RUN mkdir /data && chown node:node /data
 USER node
 EXPOSE 443
