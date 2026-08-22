@@ -6,6 +6,7 @@ const http = require("http");
 const https = require("https");
 const { WebSocketServer, WebSocket } = require("ws");
 const { randomBytes, createHash } = require("crypto");
+const webpush = require("web-push");
 
 const PORT = Number(process.env.PORT || 8080);
 const TLS_KEY_PATH = process.env.TLS_KEY_PATH;
@@ -13,6 +14,12 @@ const TLS_CERT_PATH = process.env.TLS_CERT_PATH;
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_FILE = path.resolve(
   process.env.DATA_FILE || path.join(__dirname, "data", "messages.json"),
+);
+const PUSH_FILE = path.resolve(
+  process.env.PUSH_FILE || path.join(__dirname, "data", "push-subscriptions.json"),
+);
+const VAPID_FILE = path.resolve(
+  process.env.VAPID_FILE || path.join(__dirname, "data", "vapid-keys.json"),
 );
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_QUEUE_PER_DEVICE = 100;
@@ -31,6 +38,31 @@ const clients = new Map();
 const pairings = new Map();
 const requestWindows = new Map();
 const identities = new Map();
+const pushSubscriptions = new Map();
+const vapidKeys = {
+  publicKey: process.env.VAPID_PUBLIC_KEY,
+  privateKey: process.env.VAPID_PRIVATE_KEY,
+};
+if (!vapidKeys.publicKey || !vapidKeys.privateKey) {
+  try {
+    const stored = JSON.parse(fs.readFileSync(VAPID_FILE, "utf8"));
+    vapidKeys.publicKey ||= stored.publicKey;
+    vapidKeys.privateKey ||= stored.privateKey;
+  } catch {}
+  if (!vapidKeys.publicKey || !vapidKeys.privateKey) {
+    const generated = webpush.generateVAPIDKeys();
+    vapidKeys.publicKey = generated.publicKey;
+    vapidKeys.privateKey = generated.privateKey;
+    fs.mkdirSync(path.dirname(VAPID_FILE), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys), { mode: 0o600, flush: true });
+    console.warn("VAPID keys were generated and stored; configure VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY for production deployments.");
+  }
+}
+webpush.setVapidDetails(
+  process.env.VAPID_SUBJECT || "mailto:admin@tiny-chatter.invalid",
+  vapidKeys.publicKey,
+  vapidKeys.privateKey,
+);
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const PAIR_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -91,6 +123,59 @@ function loadQueues() {
       `Could not load encrypted queue store at ${DATA_FILE}: ${error.message}`,
     );
   }
+}
+
+function validPushSubscription(value) {
+  return (
+    value &&
+    typeof value === "object" &&
+    typeof value.endpoint === "string" &&
+    /^https:\/\//.test(value.endpoint) &&
+    value.keys &&
+    typeof value.keys.p256dh === "string" &&
+    B64URL_RE.test(value.keys.p256dh) &&
+    typeof value.keys.auth === "string" &&
+    B64URL_RE.test(value.keys.auth)
+  );
+}
+
+function loadPushSubscriptions() {
+  if (!fs.existsSync(PUSH_FILE)) return;
+  try {
+    const stored = JSON.parse(fs.readFileSync(PUSH_FILE, "utf8"));
+    for (const [deviceId, subscriptions] of Object.entries(stored)) {
+      if (!ID_RE.test(deviceId) || !Array.isArray(subscriptions)) continue;
+      const valid = subscriptions.filter(validPushSubscription).slice(-5);
+      if (valid.length) pushSubscriptions.set(deviceId, valid);
+    }
+  } catch (error) {
+    console.error(`Could not load push subscriptions: ${error.message}`);
+  }
+}
+
+function persistPushSubscriptions() {
+  const stored = Object.fromEntries(pushSubscriptions);
+  fs.mkdirSync(path.dirname(PUSH_FILE), { recursive: true, mode: 0o700 });
+  const temporary = `${PUSH_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(stored), { mode: 0o600, flush: true });
+  fs.renameSync(temporary, PUSH_FILE);
+}
+
+async function notifyPush(deviceId, from) {
+  const subscriptions = pushSubscriptions.get(deviceId) || [];
+  if (!subscriptions.length) return;
+  const remaining = [];
+  for (const subscription of subscriptions) {
+    try {
+      await webpush.sendNotification(subscription, JSON.stringify({ from }));
+      remaining.push(subscription);
+    } catch (error) {
+      if (error.statusCode !== 404 && error.statusCode !== 410) remaining.push(subscription);
+    }
+  }
+  if (remaining.length) pushSubscriptions.set(deviceId, remaining);
+  else pushSubscriptions.delete(deviceId);
+  persistPushSubscriptions();
 }
 
 function sendJson(res, status, data) {
@@ -252,6 +337,7 @@ function acceptEnvelope(envelope) {
   queues.set(envelope.to, queue);
   persistQueues();
   deliverWebSocket(envelope.to);
+  void notifyPush(envelope.to, envelope.from);
 }
 
 const decoy = `
@@ -304,8 +390,8 @@ const decoy = `
     </body>
 </html>`;
 
-function serveFile(res, filename, contentType) {
-  const file = path.join(PUBLIC_DIR, filename);
+function serveFile(res, filename, contentType, directory = PUBLIC_DIR) {
+  const file = path.join(directory, filename);
   fs.readFile(file, (error, data) => {
     if (error) return sendJson(res, 404, { error: "Not found" });
     securityHeaders(res);
@@ -328,6 +414,8 @@ async function handleRequest(req, res) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     return res.end(decoy);
   }
+  if (req.method === "GET" && url.pathname === "/icon.png")
+    return serveFile(res, "icon.png", "image/x-icon", __dirname);
   if (req.method === "GET" && url.pathname === "/healthz")
     return sendJson(res, 200, { ok: true });
   if (req.method === "GET" && url.pathname === "/app")
@@ -338,6 +426,40 @@ async function handleRequest(req, res) {
     return serveFile(res, "app.js", "text/javascript; charset=utf-8");
   if (req.method === "GET" && url.pathname === "/app/crypto.js")
     return serveFile(res, "crypto.js", "text/javascript; charset=utf-8");
+  if (req.method === "GET" && url.pathname === "/app/sw.js")
+    return serveFile(res, "sw.js", "text/javascript; charset=utf-8");
+
+  if (req.method === "GET" && url.pathname === "/api/push/vapid-public-key")
+    return sendJson(res, 200, { publicKey: vapidKeys.publicKey });
+  if (req.method === "POST" && url.pathname === "/api/push-subscriptions") {
+    try {
+      const body = await readJson(req);
+      if (!ID_RE.test(body.device) || !validPushSubscription(body.subscription))
+        return sendJson(res, 400, { error: "Invalid push subscription" });
+      const subscriptions = pushSubscriptions.get(body.device) || [];
+      const next = subscriptions.filter((item) => item.endpoint !== body.subscription.endpoint);
+      next.push(body.subscription);
+      pushSubscriptions.set(body.device, next.slice(-5));
+      persistPushSubscriptions();
+      return sendJson(res, 201, { subscribed: true });
+    } catch (error) {
+      return sendJson(res, error.status || 400, { error: error.message });
+    }
+  }
+  if (req.method === "DELETE" && url.pathname === "/api/push-subscriptions") {
+    try {
+      const body = await readJson(req);
+      if (!ID_RE.test(body.device) || typeof body.endpoint !== "string")
+        return sendJson(res, 400, { error: "Invalid push subscription" });
+      const next = (pushSubscriptions.get(body.device) || []).filter((item) => item.endpoint !== body.endpoint);
+      if (next.length) pushSubscriptions.set(body.device, next);
+      else pushSubscriptions.delete(body.device);
+      persistPushSubscriptions();
+      return sendJson(res, 200, { subscribed: false });
+    } catch (error) {
+      return sendJson(res, error.status || 400, { error: error.message });
+    }
+  }
 
   if (req.method === "GET" && url.pathname === "/api/messages") {
     const device = url.searchParams.get("device");
@@ -483,6 +605,7 @@ wss.on("connection", (socket, request) => {
 });
 
 loadQueues();
+loadPushSubscriptions();
 setInterval(
   () => {
     for (const deviceId of queues.keys()) pruneQueue(deviceId);

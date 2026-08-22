@@ -1,3 +1,5 @@
 node_modules/
 certs/
 /.idea/
+data/vapid-keys.json
+data/push-subscriptions.json

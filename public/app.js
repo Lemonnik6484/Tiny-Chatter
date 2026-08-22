@@ -65,6 +65,7 @@ const translations = {
     decline: "Decline",
     requestEmpty: "No message requests",
     contactCodePlaceholder: "SHA-256 ID or pairing code",
+    notifications: "Notifications",
   },
   ru: {
     starting: "Запуск…",
@@ -129,6 +130,7 @@ const translations = {
     decline: "Отклонить",
     requestEmpty: "Нет запросов сообщений",
     contactCodePlaceholder: "SHA-256 ID или код сопряжения",
+    notifications: "Уведомления",
   },
   uk: {
     starting: "Запуск…",
@@ -193,6 +195,7 @@ const translations = {
     decline: "Відхилити",
     requestEmpty: "Немає запитів повідомлень",
     contactCodePlaceholder: "SHA-256 ID або код спарювання",
+    notifications: "Повідомлення",
   },
   pl: {
 	starting: "Rozpoczynanie…",
@@ -254,7 +257,8 @@ const translations = {
     accept: "Accept",
     decline: "Decline",
     requestEmpty: "No message requests",
-    contactCodePlaceholder: "SHA-256 ID or pairing code", // TODO: add polish translation
+    contactCodePlaceholder: "SHA-256 ID or pairing code",
+    notifications: "Notifications", // TODO: add polish translation
   }
 };
 let language =
@@ -299,6 +303,7 @@ function applyLanguage() {
       (node) => (node.title = node.ariaLabel = t(node.dataset.i18nTitle)),
     );
   $("theme-toggle").title = $("theme-toggle").ariaLabel = t("themeLabel");
+  updateNotificationButton();
   renderStatus();
   if (selectedPeer) {
     $("chat-title").textContent = selectedPeer.name;
@@ -588,6 +593,54 @@ async function saveMessage(peer, direction, text) {
 }
 function websocketUrl() {
   return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}`;
+}
+function base64UrlBytes(value) {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const binary = atob((value + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+function canUsePush() {
+  return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window && window.isSecureContext;
+}
+function updateNotificationButton() {
+  const button = $("enable-notifications");
+  button.classList.remove(
+    "notification-unsupported",
+    "notification-disabled",
+    "notification-enabled",
+  );
+  if (!canUsePush()) {
+    button.disabled = true;
+    button.classList.add("notification-unsupported");
+  } else if (Notification.permission === "granted") {
+    button.disabled = false;
+    button.classList.add("notification-enabled");
+  } else {
+    button.disabled = false;
+    button.classList.add("notification-disabled");
+  }
+  button.textContent = t("notifications");
+}
+async function enablePushNotifications() {
+  if (!canUsePush()) return;
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return updateNotificationButton();
+  const registration = await navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" });
+  const keyResponse = await fetch("/api/push/vapid-public-key", { cache: "no-store" });
+  if (!keyResponse.ok) throw new Error("Push notifications are not configured");
+  const { publicKey } = await keyResponse.json();
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: base64UrlBytes(publicKey),
+  });
+  const response = await fetch("/api/push-subscriptions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify({ device: deviceId, subscription: subscription.toJSON() }),
+  });
+  if (!response.ok) throw new Error("Push subscription was not accepted");
+  updateNotificationButton();
 }
 async function registerIdentity() {
   const response = await fetch("/api/identities", {
@@ -967,12 +1020,17 @@ $("wipe").onclick = async () => {
 $("language").onchange = (event) => {
   language = event.target.value;
   localStorage.setItem("tiny-chatter-language", language);
+  if (db) put("settings", language, "language");
   applyLanguage();
 };
 $("theme-toggle").onclick = () =>
   setTheme(
     document.documentElement.dataset.theme === "dark" ? "light" : "dark",
   );
+$("enable-notifications").onclick = async () => {
+  try { await enablePushNotifications(); }
+  catch (error) { console.warn(error); updateNotificationButton(); }
+};
 (async () => {
   setTheme(
     localStorage.getItem("tiny-chatter-theme") ||
@@ -986,9 +1044,13 @@ $("theme-toggle").onclick = () =>
   }
   try {
     db = await openDatabase();
+    await put("settings", language, "language");
     await loadIdentity();
     $("own-id").textContent = deviceId;
     try { await registerIdentity(); } catch (error) { console.warn(error); }
+    if (canUsePush() && Notification.permission === "granted") {
+      try { await enablePushNotifications(); } catch (error) { console.warn(error); }
+    }
     await renderPeers();
     await renderRequests();
     const initialChat = new URLSearchParams(location.hash.slice(1)).get("chat");

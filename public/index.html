@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="/icon.png" />
     <title>Tiny Chatter</title>
     <style>
       :root {
@@ -75,6 +76,18 @@
         transition:
           transform 0.16s,
           background 0.16s;
+      }
+      #enable-notifications {
+        border: 2px solid transparent;
+      }
+      #enable-notifications.notification-unsupported {
+        border-color: #d64545;
+      }
+      #enable-notifications.notification-disabled {
+        border-color: #f2b83f;
+      }
+      #enable-notifications.notification-enabled {
+        border-color: #35a66f;
       }
       button:hover {
         transform: translateY(-1px);
@@ -514,6 +527,16 @@
         .shell {
           padding: 13px;
         }
+        .notification-button {
+          font-size: 0;
+          width: 36px;
+          height: 36px;
+          padding: 0;
+        }
+        .notification-button::after {
+          content: "🔔";
+          font-size: 1.1rem;
+        }
         .erase {
           font-size: 0;
           width: 36px;
@@ -602,6 +625,7 @@
             <option value="pl">Polski</option>
           </select>
           <button id="theme-toggle" class="icon" title="Toggle theme" aria-label="Toggle theme">☾</button>
+          <button id="enable-notifications" class="notification-button" data-i18n="notifications" data-i18n-title="notifications" title="Notifications">Notifications</button>
           <button id="wipe" class="erase" data-i18n="wipe">Erase</button>
         </div>
       </header>
