@@ -9,6 +9,8 @@ services:
       TLS_KEY_PATH: /run/tls/privkey.pem
       TLS_CERT_PATH: /run/tls/fullchain.pem
       DATA_FILE: /data/messages.json
+      PUSH_FILE: /data/push-subscriptions.json
+      VAPID_FILE: /data/vapid-keys.json
     volumes:
       # Supply certificates from your reverse proxy or ACME client; never commit them.
       - ./certs:/run/tls:ro

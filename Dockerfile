@@ -1,6 +1,9 @@
 FROM node:22-alpine
 
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    DATA_FILE=/data/messages.json \
+    PUSH_FILE=/data/push-subscriptions.json \
+    VAPID_FILE=/data/vapid-keys.json
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
