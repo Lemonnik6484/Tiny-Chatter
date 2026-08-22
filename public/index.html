@@ -257,6 +257,79 @@
         font-size: 1.08rem;
         letter-spacing: 0.13em;
       }
+      .code-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .code-row strong,
+      .code-row code {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        flex: 1;
+      }
+      .copy-button {
+        flex: 0 0 auto;
+        padding: 7px 9px;
+        font-size: 0.76rem;
+      }
+      .static-id {
+        margin-top: 12px;
+        padding: 11px 12px;
+        background: var(--soft);
+        border-radius: 11px;
+        font-size: 0.76rem;
+      }
+      .static-id code {
+        display: block;
+        margin-top: 5px;
+        word-break: break-all;
+        color: var(--muted);
+      }
+      .static-id .copy-button {
+        margin-top: 8px;
+      }
+      .static-id-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 9px;
+      }
+      .static-id-row input {
+        min-width: 0;
+        font-size: 0.78rem;
+      }
+      .message-count {
+        display: inline-grid;
+        place-items: center;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-size: 0.7rem;
+        font-weight: 800;
+      }
+      .requests-card { margin-top: 20px; padding: 13px; }
+      .request { padding: 11px; border-radius: 13px; background: var(--soft); }
+      .request + .request { margin-top: 8px; }
+      .request p { margin: 4px 0 10px; color: var(--muted); font-size: 0.8rem; }
+      .request-actions { display: flex; gap: 7px; }
+      dialog {
+        width: min(390px, calc(100% - 28px));
+        border: 1px solid var(--line);
+        border-radius: 17px;
+        padding: 0;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: var(--shadow);
+      }
+      dialog::backdrop { background: #17203366; backdrop-filter: blur(2px); }
+      .dialog-content { padding: 20px; }
+      .dialog-content h2 { margin: 0 0 6px; font-size: 1.05rem; }
+      .dialog-content p { margin: 0 0 15px; color: var(--muted); font-size: 0.82rem; }
+      .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 15px; }
+      .dialog-error { min-height: 18px; margin-top: 7px; color: var(--danger); font-size: 0.78rem; }
       .contacts-card {
         margin-top: 20px;
         padding: 13px;
@@ -545,14 +618,23 @@
           </div>
           <div id="pair-created" class="hidden">
             <div class="pair-code">
-              <span data-i18n="shareCode">Share this code</span><br /><strong id="pair-code"></strong
-              ><br /><small id="pair-expires"></small>
+              <span data-i18n="shareCode">Share this code</span>
+              <div class="code-row"><strong id="pair-code"></strong><button id="copy-pair" class="copy-button" data-i18n="copy">Copy</button></div>
+              <small id="pair-expires"></small>
             </div>
           </div>
+          <div class="static-id">
+            <span data-i18n="yourId">Your static SHA-256 ID</span>
+            <div class="code-row"><code id="own-id">…</code><button id="copy-id" class="copy-button" data-i18n="copy">Copy</button></div>
+          </div>
           <div class="join-row">
-            <input id="join-code" maxlength="8" autocomplete="off" placeholder="XXXXXXXX" aria-label="Pairing code" /><button id="join-pair" data-i18n="join">Join</button>
+            <input id="contact-code" maxlength="128" autocomplete="off" data-i18n-placeholder="contactCodePlaceholder" placeholder="SHA-256 ID or pairing code" aria-label="SHA-256 ID or pairing code" /><button id="add-contact" data-i18n="add">Add</button>
           </div>
           <div id="pair-status" class="pair-status" aria-live="polite"></div>
+        </section>
+        <section id="requests-card" class="card requests-card hidden">
+          <div class="section-head"><h2 data-i18n="messageRequests">Message requests</h2></div>
+          <div id="requests"></div>
         </section>
         <section class="card contacts-card">
           <div class="section-head"><h2 data-i18n="contacts">Contacts</h2></div>
@@ -581,6 +663,16 @@
         </section>
       </section>
     </main>
+    <dialog id="name-dialog">
+      <form method="dialog" id="name-form" class="dialog-content">
+        <h2 id="name-dialog-title"></h2>
+        <p id="name-dialog-hint"></p>
+        <label class="sr-only" for="name-input" data-i18n="nameLabel">Contact name</label>
+        <input id="name-input" maxlength="80" autocomplete="off" required />
+        <div id="name-error" class="dialog-error" aria-live="polite"></div>
+        <div class="dialog-actions"><button id="name-cancel" type="button" data-i18n="cancel">Cancel</button><button id="name-submit" class="primary" value="confirm" data-i18n="save">Save</button></div>
+      </form>
+    </dialog>
     <div id="connection-border" class="connection-border" aria-hidden="true"></div>
     <script type="module" src="/app/app.js"></script>
   </body>

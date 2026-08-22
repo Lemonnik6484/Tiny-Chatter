@@ -49,12 +49,28 @@ const translations = {
     renamePrompt: "Choose a new name for {name}:",
     removeConfirm: "Remove {name} from your contacts? This cannot be undone",
     themeLabel: "Toggle theme",
+    copy: "Copy",
+    copied: "Copied",
+    yourId: "Your static SHA-256 ID",
+    contactIdPlaceholder: "Paste SHA-256 ID",
+    add: "Add",
+    nameLabel: "Contact name",
+    save: "Save",
+    nameRequired: "Enter a contact name",
+    idRequired: "Enter a SHA-256 ID",
+    idNotFound: "That ID is not online or is invalid",
+    messageRequests: "Message requests",
+    requestFrom: "Message request from {id}",
+    accept: "Accept",
+    decline: "Decline",
+    requestEmpty: "No message requests",
+    contactCodePlaceholder: "SHA-256 ID or pairing code",
   },
   ru: {
     starting: "Запуск…",
     connected: "Защищённый канал подключён",
     polling: "Резервный HTTP-режим",
-    offline: "Вне сети",
+    offline: "Офлайн",
     unsupported:
       "В браузере нет нужного защищённого хранилища или криптографии",
     initializationError: "Не удалось инициализировать защищённое хранилище",
@@ -97,12 +113,28 @@ const translations = {
     renamePrompt: "Новое имя для {name}:",
     removeConfirm: "Удалить {name} из контактов? Это действие нельзя отменить",
     themeLabel: "Сменить тему",
+    copy: "Копировать",
+    copied: "Скопировано",
+    yourId: "Ваш статический SHA-256 ID",
+    contactIdPlaceholder: "Вставьте SHA-256 ID",
+    add: "Добавить",
+    nameLabel: "Имя контакта",
+    save: "Сохранить",
+    nameRequired: "Введите имя контакта",
+    idRequired: "Введите SHA-256 ID",
+    idNotFound: "Этот ID офлайн или недействителен",
+    messageRequests: "Запросы сообщений",
+    requestFrom: "Запрос сообщения от {id}",
+    accept: "Принять",
+    decline: "Отклонить",
+    requestEmpty: "Нет запросов сообщений",
+    contactCodePlaceholder: "SHA-256 ID или код сопряжения",
   },
   uk: {
     starting: "Запуск…",
     connected: "Захищений канал підключено",
     polling: "Резервний HTTP-режим",
-    offline: "Поза мережою",
+    offline: "Офлайн",
     unsupported:
       "У браузері немає потрібного захищеного сховища або криптографії",
     initializationError: "Не вдалося ініціалізувати захищене сховище",
@@ -145,6 +177,22 @@ const translations = {
     renamePrompt: "Нове ім’я для {name}:",
     removeConfirm: "Видалити {name} з контактів? Цю дію не можна скасувати",
     themeLabel: "Змінити тему",
+    copy: "Копіювати",
+    copied: "Скопійовано",
+    yourId: "Ваш статичний SHA-256 ID",
+    contactIdPlaceholder: "Вставте SHA-256 ID",
+    add: "Додати",
+    nameLabel: "Ім’я контакту",
+    save: "Зберегти",
+    nameRequired: "Введіть ім’я контакту",
+    idRequired: "Введіть SHA-256 ID",
+    idNotFound: "Цей ID офлайн або недійсний",
+    messageRequests: "Запити повідомлень",
+    requestFrom: "Запит повідомлення від {id}",
+    accept: "Прийняти",
+    decline: "Відхилити",
+    requestEmpty: "Немає запитів повідомлень",
+    contactCodePlaceholder: "SHA-256 ID або код спарювання",
   },
   pl: {
 	starting: "Rozpoczynanie…",
@@ -191,6 +239,22 @@ const translations = {
     renamePrompt: "Wybierz nowe imię dla {name}:",
     removeConfirm: "Czy usunąć {name} z twojej listy kontaktów? Jest to nieodwracalne",
     themeLabel: "Przełącz motyw",
+    copy: "Copy",
+    copied: "Copied",
+    yourId: "Your static SHA-256 ID",
+    contactIdPlaceholder: "Paste SHA-256 ID",
+    add: "Add",
+    nameLabel: "Contact name",
+    save: "Save",
+    nameRequired: "Enter a contact name",
+    idRequired: "Enter a SHA-256 ID",
+    idNotFound: "That ID is not online or is invalid",
+    messageRequests: "Message requests",
+    requestFrom: "Message request from {id}",
+    accept: "Accept",
+    decline: "Decline",
+    requestEmpty: "No message requests",
+    contactCodePlaceholder: "SHA-256 ID or pairing code", // TODO: add polish translation
   }
 };
 let language =
@@ -241,6 +305,7 @@ function applyLanguage() {
     renderMessages();
   }
   renderPeers();
+  renderRequests();
 }
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
@@ -249,16 +314,16 @@ function setTheme(theme) {
 }
 function openDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
       const database = request.result;
-      database.createObjectStore("settings");
-      database.createObjectStore("peers", { keyPath: "fingerprint" });
-      const messages = database.createObjectStore("messages", {
-        keyPath: "id",
-        autoIncrement: true,
-      });
-      messages.createIndex("peer", "peer");
+      if (!database.objectStoreNames.contains("settings")) database.createObjectStore("settings");
+      if (!database.objectStoreNames.contains("peers")) database.createObjectStore("peers", { keyPath: "fingerprint" });
+      if (!database.objectStoreNames.contains("messages")) {
+        const messages = database.createObjectStore("messages", { keyPath: "id", autoIncrement: true });
+        messages.createIndex("peer", "peer");
+      }
+      if (!database.objectStoreNames.contains("requests")) database.createObjectStore("requests", { keyPath: "fingerprint" });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -364,6 +429,12 @@ async function renderPeers() {
     const name = document.createElement("strong");
     name.textContent = peer.name;
     main.append(name);
+    const unread = peer.unread || 0;
+    const countBadge = document.createElement("span");
+    countBadge.className = "message-count";
+    countBadge.textContent = unread > 99 ? "99+" : String(unread);
+    countBadge.title = `${unread} unread messages`;
+    countBadge.classList.toggle("hidden", unread === 0);
     const actions = document.createElement("div");
     actions.className = "peer-actions";
     const rename = document.createElement("button");
@@ -372,10 +443,7 @@ async function renderPeers() {
     rename.className = "icon";
     rename.onclick = async (event) => {
       event.stopPropagation();
-      const name = prompt(
-        t("renamePrompt", { name: peer.name }),
-        peer.name,
-      )?.trim();
+      const name = await requestContactName(peer.name, true);
       if (!name || name === peer.name) return;
       await put("peers", { ...peer, name });
       if (selectedPeer?.fingerprint === peer.fingerprint) {
@@ -396,12 +464,58 @@ async function renderPeers() {
       renderPeers();
     };
     actions.append(rename, del);
-    item.append(avatar, main, actions);
+    item.append(avatar, main, countBadge, actions);
     container.append(item);
   }
 }
-async function openPeer(peer) {
+async function renderRequests() {
+  if (!db) return;
+  const requests = await all("requests");
+  const card = $("requests-card");
+  const container = $("requests");
+  container.replaceChildren();
+  card.classList.toggle("hidden", requests.length === 0);
+  for (const request of requests) {
+    const item = document.createElement("article");
+    item.className = "request";
+    const title = document.createElement("strong");
+    title.textContent = t("requestFrom", { id: request.fingerprint });
+    const text = document.createElement("p");
+    text.textContent = request.messages.at(-1)?.text || "";
+    const actions = document.createElement("div");
+    actions.className = "request-actions";
+    const accept = document.createElement("button");
+    accept.className = "primary";
+    accept.textContent = t("accept");
+    accept.onclick = async () => {
+      const name = await requestContactName();
+      if (!name) return;
+      await addPeer(name, request.publicKey);
+      for (const message of request.messages) await put("messages", { peer: request.fingerprint, ...message });
+      await put("peers", { fingerprint: request.fingerprint, name, publicKey: request.publicKey, unread: request.messages.length });
+      await remove("requests", request.fingerprint);
+      await renderRequests();
+      await renderPeers();
+    };
+    const decline = document.createElement("button");
+    decline.className = "danger";
+    decline.textContent = t("decline");
+    decline.onclick = async () => { await remove("requests", request.fingerprint); renderRequests(); };
+    actions.append(accept, decline);
+    item.append(title, text, actions);
+    container.append(item);
+  }
+}
+async function openPeer(peer, { pushHistory = true } = {}) {
   selectedPeer = peer;
+  if (peer.unread) {
+    peer = { ...peer, unread: 0 };
+    selectedPeer = peer;
+    await put("peers", peer);
+    renderPeers();
+  }
+  if (pushHistory)
+    history.pushState({ chat: peer.fingerprint }, "", `#chat=${encodeURIComponent(peer.fingerprint)}`);
   $("main-view").classList.add("hidden");
   $("chat-view").classList.remove("hidden");
   $("chat-title").textContent = peer.name;
@@ -410,6 +524,11 @@ async function openPeer(peer) {
   $("message").focus();
 }
 function closePeer() {
+  selectedPeer = null;
+  $("chat-view").classList.add("hidden");
+  $("main-view").classList.remove("hidden");
+}
+function showMainView() {
   selectedPeer = null;
   $("chat-view").classList.add("hidden");
   $("main-view").classList.remove("hidden");
@@ -459,10 +578,25 @@ async function renderMessages() {
 }
 async function saveMessage(peer, direction, text) {
   await put("messages", { peer, direction, text, time: Date.now() });
+  if (direction === "in") {
+    const contact = await get("peers", peer);
+    if (contact && selectedPeer?.fingerprint !== peer)
+      await put("peers", { ...contact, unread: (contact.unread || 0) + 1 });
+  }
   if (selectedPeer?.fingerprint === peer) renderMessages();
+  renderPeers();
 }
 function websocketUrl() {
   return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}`;
+}
+async function registerIdentity() {
+  const response = await fetch("/api/identities", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify({ publicKey: identity.publicKey }),
+  });
+  if (!response.ok) throw new Error("Identity registration was not accepted");
 }
 async function fetchMessages() {
   const response = await fetch(
@@ -528,7 +662,7 @@ function connect() {
     return;
   }
   socket.onopen = () =>
-    socket.send(JSON.stringify({ type: "register", device: deviceId }));
+    socket.send(JSON.stringify({ type: "register", device: deviceId, publicKey: identity.publicKey }));
   socket.onmessage = async (event) => {
     try {
       const data = JSON.parse(event.data);
@@ -553,14 +687,22 @@ function connect() {
 }
 async function receiveMany(envelopes) {
   for (const envelope of envelopes) {
-    const peer = await get("peers", envelope.from);
-    if (!peer) continue;
     try {
-      await saveMessage(
-        peer.fingerprint,
-        "in",
-        await decrypt(identity.privateJwk, peer.publicKey, envelope),
-      );
+      const peer = await get("peers", envelope.from);
+      let publicKey = peer?.publicKey || envelope.publicKey;
+      if (!publicKey) {
+        const response = await fetch(`/api/identities/${encodeURIComponent(envelope.from)}`, { cache: "no-store" });
+        if (!response.ok) continue;
+        publicKey = (await response.json()).publicKey;
+      }
+      const text = await decrypt(identity.privateJwk, publicKey, envelope);
+      if (peer) await saveMessage(peer.fingerprint, "in", text);
+      else {
+        const request = await get("requests", envelope.from) || { fingerprint: envelope.from, publicKey, messages: [] };
+        request.messages.push({ direction: "in", text, time: Date.now() });
+        await put("requests", request);
+        await renderRequests();
+      }
     } catch {
       console.warn("Discarded envelope that could not be authenticated");
     }
@@ -593,9 +735,49 @@ async function safetyNumber(peerKey) {
 async function addPeer(name, publicKey) {
   const id = await fingerprint(publicKey);
   if (id === deviceId) throw new Error("own");
-  await put("peers", { fingerprint: id, name, publicKey });
+  await put("peers", { fingerprint: id, name, publicKey, unread: 0 });
   await renderPeers();
   return id;
+}
+function requestContactName(currentName = "", rename = false) {
+  const dialog = $("name-dialog");
+  $("name-dialog-title").textContent = rename ? t("rename") : t("addContact");
+  $("name-dialog-hint").textContent = rename
+    ? t("renamePrompt", { name: currentName })
+    : t("addNamePrompt");
+  $("name-input").value = currentName;
+  $("name-error").textContent = "";
+  dialog.showModal();
+  $("name-input").focus();
+  return new Promise((resolve) => {
+    dialog._resolveName = resolve;
+  });
+}
+$("name-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const value = $("name-input").value.trim();
+  if (!value) {
+    $("name-error").textContent = t("nameRequired");
+    return;
+  }
+  const resolve = $("name-dialog")._resolveName;
+  $("name-dialog")._resolveName = null;
+  $("name-dialog").close();
+  resolve?.(value);
+});
+$("name-dialog").addEventListener("close", () => {
+  const resolve = $("name-dialog")._resolveName;
+  $("name-dialog")._resolveName = null;
+  resolve?.(null);
+});
+$("name-cancel").onclick = () => $("name-dialog").close();
+async function copyText(value, button) {
+  try {
+    await navigator.clipboard.writeText(value);
+    const original = button.textContent;
+    button.textContent = t("copied");
+    setTimeout(() => (button.textContent = original), 1200);
+  } catch {}
 }
 function showPairStatus(text, peerKey) {
   $("pair-status").textContent = text;
@@ -637,10 +819,10 @@ async function completePair(peerKey) {
   try {
     const peerId = await fingerprint(peerKey);
     if (await get("peers", peerId)) return;
-    const name = prompt(t("addNamePrompt"));
-    if (!name?.trim()) return;
-    await addPeer(name.trim(), peerKey);
-    showPairStatus(t("paired", { name: name.trim() }), peerKey);
+    const name = await requestContactName();
+    if (!name) return;
+    await addPeer(name, peerKey);
+    showPairStatus(t("paired", { name }), peerKey);
   } catch {
     showPairStatus(t("invalidKey"));
   } finally {
@@ -690,12 +872,28 @@ $("create-pair").onclick = async () => {
   }
 };
 $("cancel-pair").onclick = () => clearPairing();
-$("join-pair").onclick = async () => {
-  const code = $("join-code").value.trim().toUpperCase();
-  if (!/^[A-Z2-9]{8}$/.test(code)) {
-    showPairStatus(t("enterCode"));
-    return;
+$("copy-pair").onclick = () => copyText($("pair-code").textContent, $("copy-pair"));
+$("copy-id").onclick = () => copyText(deviceId, $("copy-id"));
+$("add-contact").onclick = async () => {
+  const value = $("contact-code").value.trim();
+  if (!value) return showPairStatus(t("idRequired"));
+  if (/^[A-Za-z2-9]{8}$/.test(value)) return joinPair(value.toUpperCase());
+  const id = value;
+  if (id === deviceId) return showPairStatus(t("ownKey"));
+  try {
+    const response = await fetch(`/api/identities/${encodeURIComponent(id)}`, { cache: "no-store" });
+    if (!response.ok) throw new Error();
+    const { publicKey } = await response.json();
+    const name = await requestContactName();
+    if (!name) return;
+    await addPeer(name, publicKey);
+    $("contact-code").value = "";
+    showPairStatus(t("paired", { name }), publicKey);
+  } catch {
+    showPairStatus(t("idNotFound"));
   }
+};
+async function joinPair(code) {
   showPairStatus(t("pairJoining"));
   try {
     const response = await fetch(`/api/pairings/${code}`, {
@@ -706,11 +904,11 @@ $("join-pair").onclick = async () => {
     if (!response.ok) throw new Error();
     const data = await response.json();
     await completePair(data.ownerKey);
-    $("join-code").value = "";
+    $("contact-code").value = "";
   } catch {
     showPairStatus(t("pairError"));
   }
-};
+}
 $("composer").onsubmit = async (event) => {
   event.preventDefault();
   if (!selectedPeer) return;
@@ -726,6 +924,7 @@ $("composer").onsubmit = async (event) => {
     await transmit({
       from: deviceId,
       to: selectedPeer.fingerprint,
+      publicKey: identity.publicKey,
       ...encrypted,
     });
     field.value = "";
@@ -740,7 +939,23 @@ $("message").onkeydown = (event) => {
     $("composer").requestSubmit();
   }
 };
-$("back-to-main").onclick = closePeer;
+$("back-to-main").onclick = () => {
+  if (history.state?.chat) history.back();
+  else {
+    history.replaceState(null, "", location.pathname);
+    showMainView();
+  }
+};
+window.addEventListener("popstate", async () => {
+  const id = new URLSearchParams(location.hash.slice(1)).get("chat");
+  if (!id) return showMainView();
+  const peer = await get("peers", id);
+  if (peer) openPeer(peer, { pushHistory: false });
+  else {
+    history.replaceState(null, "", location.pathname);
+    showMainView();
+  }
+});
 $("wipe").onclick = async () => {
   if (!confirm(t("wipeConfirm"))) return;
   socket?.close();
@@ -772,7 +987,16 @@ $("theme-toggle").onclick = () =>
   try {
     db = await openDatabase();
     await loadIdentity();
+    $("own-id").textContent = deviceId;
+    try { await registerIdentity(); } catch (error) { console.warn(error); }
     await renderPeers();
+    await renderRequests();
+    const initialChat = new URLSearchParams(location.hash.slice(1)).get("chat");
+    if (initialChat) {
+      const peer = await get("peers", initialChat);
+      if (peer) await openPeer(peer, { pushHistory: false });
+      else history.replaceState(null, "", location.pathname);
+    }
     connect();
   } catch (error) {
     console.error(error);

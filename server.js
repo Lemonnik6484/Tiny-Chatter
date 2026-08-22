@@ -5,7 +5,7 @@ const path = require("path");
 const http = require("http");
 const https = require("https");
 const { WebSocketServer, WebSocket } = require("ws");
-const { randomBytes } = require("crypto");
+const { randomBytes, createHash } = require("crypto");
 
 const PORT = Number(process.env.PORT || 8080);
 const TLS_KEY_PATH = process.env.TLS_KEY_PATH;
@@ -30,6 +30,7 @@ const queues = new Map();
 const clients = new Map();
 const pairings = new Map();
 const requestWindows = new Map();
+const identities = new Map();
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const PAIR_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -47,7 +48,8 @@ function validStoredMessage(value) {
     value.payload.length >= MIN_CIPHERTEXT_B64URL_LENGTH &&
     value.payload.length <= 12000 &&
     Number.isSafeInteger(value.createdAt) &&
-    value.createdAt > 0
+    value.createdAt > 0 &&
+    (value.publicKey === undefined || validPublicKey(value.publicKey))
   );
 }
 
@@ -163,12 +165,18 @@ function validEnvelope(value) {
     typeof value.payload === "string" &&
     B64URL_RE.test(value.payload) &&
     value.payload.length >= MIN_CIPHERTEXT_B64URL_LENGTH &&
-    value.payload.length <= 12000
+    value.payload.length <= 12000 &&
+    (value.publicKey === undefined || validPublicKey(value.publicKey))
   );
 }
 
 function validPublicKey(value) {
   return typeof value === "string" && /^[A-Za-z0-9_-]{80,100}$/.test(value);
+}
+
+function publicKeyFingerprint(publicKey) {
+  const bytes = Buffer.from(publicKey.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (publicKey.length % 4)) % 4), "base64");
+  return createHash("sha256").update(bytes).digest("base64url");
 }
 
 function createPairingCode() {
@@ -235,6 +243,7 @@ function acceptEnvelope(envelope) {
     from: envelope.from,
     nonce: envelope.nonce,
     payload: envelope.payload,
+    ...(envelope.publicKey ? { publicKey: envelope.publicKey } : {}),
     createdAt: Date.now(),
   };
   const queue = pruneQueue(envelope.to);
@@ -336,6 +345,24 @@ async function handleRequest(req, res) {
       return sendJson(res, 400, { error: "Invalid device id" });
     return sendJson(res, 200, { messages: takeMessages(device) });
   }
+  const identityMatch = url.pathname.match(/^\/api\/identities\/([A-Za-z0-9_-]{22,128})$/);
+  if (identityMatch && req.method === "GET") {
+    const publicKey = identities.get(identityMatch[1]);
+    if (!publicKey) return sendJson(res, 404, { error: "Identity is not online" });
+    return sendJson(res, 200, { publicKey });
+  }
+  if (req.method === "POST" && url.pathname === "/api/identities") {
+    try {
+      const body = await readJson(req);
+      if (!validPublicKey(body.publicKey))
+        return sendJson(res, 400, { error: "Invalid public key" });
+      const id = publicKeyFingerprint(body.publicKey);
+      identities.set(id, body.publicKey);
+      return sendJson(res, 200, { id });
+    } catch (error) {
+      return sendJson(res, error.status || 400, { error: error.message });
+    }
+  }
   if (req.method === "POST" && url.pathname === "/api/pairings") {
     try {
       const body = await readJson(req);
@@ -427,9 +454,12 @@ wss.on("connection", (socket, request) => {
       data.type === "register" &&
       !deviceId &&
       typeof data.device === "string" &&
-      ID_RE.test(data.device)
+      ID_RE.test(data.device) &&
+      validPublicKey(data.publicKey) &&
+      publicKeyFingerprint(data.publicKey) === data.device
     ) {
       deviceId = data.device;
+      identities.set(deviceId, data.publicKey);
       if (!clients.has(deviceId)) clients.set(deviceId, new Set());
       clients.get(deviceId).add(socket);
       socket.send(JSON.stringify({ type: "registered" }));
@@ -446,7 +476,9 @@ wss.on("connection", (socket, request) => {
     if (!deviceId) return;
     const sockets = clients.get(deviceId);
     sockets.delete(socket);
-    if (sockets.size === 0) clients.delete(deviceId);
+    if (sockets.size === 0) {
+      clients.delete(deviceId);
+    }
   });
 });
 
